@@ -28,7 +28,7 @@ const schema = z
       ),
     TRUST_PROXY: z.coerce.number().int().min(0).default(0),
     GROQ_API_KEY: optional,
-    GROQ_MODEL: z.string().default('llama-3.3-70b-versatile')
+    GROQ_MODEL: z.string().default('openai/gpt-oss-120b')
   })
   .refine(env => env.NODE_ENV !== 'production' || env.CORS_ORIGINS.length > 0, {
     path: ['CORS_ORIGINS'],
