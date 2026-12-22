@@ -1,29 +1,37 @@
-import { Controller, Post, Body, HttpStatus, HttpCode, Get, Req } from '@nestjs/common';
-import { AuthService } from './auth.service';
-import { SignInAuthDto } from './dto/signIn-auth.dto';
-import type { Request } from 'express';
-import { Auth } from './decorators/auth.decorator';
-import { RegisterDto } from '../users/dto/register.dto';
+import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common'
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
+import { Throttle } from '@nestjs/throttler'
+import type { AuthUser } from './auth-user'
+import { CurrentUser, Public } from './auth.decorators'
+import { LoginDto, RegisterDto } from './auth.dto'
+import { AuthService } from './auth.service'
 
+const TEN_PER_MINUTE = { default: { limit: 10, ttl: 60_000 } }
+
+@ApiTags('Sesión')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(private readonly auth: AuthService) {}
 
-  @Get('me')
-  @Auth()
-  async getMe(@Req() req: Request) {
-    return await this.authService.me(req.headers.authorization);
-  }
-
+  @Public()
+  @Throttle(TEN_PER_MINUTE)
+  @HttpCode(200)
   @Post('login')
-  @HttpCode(HttpStatus.OK)
-  async signIn(@Body() signInDto: SignInAuthDto) {
-    return await this.authService.signIn(signInDto);
+  login(@Body() input: LoginDto) {
+    return this.auth.login(input)
   }
 
+  @Public()
+  @Throttle(TEN_PER_MINUTE)
   @Post('register')
-  @HttpCode(HttpStatus.CREATED)
-  signUp(@Body() signUpDto: RegisterDto) {
-    return this.authService.signUp(signUpDto);
+  register(@Body() input: RegisterDto) {
+    return this.auth.register(input)
+  }
+
+  /** Persona autenticada, con sus permisos vigentes. */
+  @ApiBearerAuth()
+  @Get('me')
+  me(@CurrentUser() user: AuthUser) {
+    return user
   }
 }

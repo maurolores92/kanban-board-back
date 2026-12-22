@@ -1,171 +1,50 @@
-import { BadRequestException, Injectable, UnauthorizedException } from "@nestjs/common";
-import { UsersService } from "../users/users.service";
-import { PermissionService } from "../permission/permission.service";
-import { JwtService } from "@nestjs/jwt";
-import * as bcrypt from "bcrypt";
-import { SignInAuthDto } from "./dto/signIn-auth.dto";
-import { RegisterDto } from "../users/dto/register.dto";
-import { Role } from "../role/role.model";
-import { Users } from "../users/users.model";
+import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common'
+import { InjectModel } from '@nestjs/sequelize'
+import { OWNER_ROLE } from '../access/access.catalog'
+import { Role } from '../roles/role.model'
+import { Users } from '../users/user.model'
+import type { LoginDto, RegisterDto } from './auth.dto'
+import { hashPassword, verifyPassword } from './password'
+import { SessionService } from './session.service'
 
 @Injectable()
 export class AuthService {
   constructor(
-    private usersService: UsersService,
-    private permissionService: PermissionService,
-    private jwtService: JwtService,
-  ) { }
-  
-  async signIn(data: SignInAuthDto): Promise<any> {
-    
-    const user = await this.usersService.findOneByEmail(data.email);
-    
-    if (!user) {
-      console.error('[AUTH-SERVICE] User not found:', data.email);
-      throw new UnauthorizedException('Usuario no encontrado');
-    }
+    @InjectModel(Users) private readonly users: typeof Users,
+    @InjectModel(Role) private readonly roles: typeof Role,
+    private readonly sessions: SessionService
+  ) {}
 
-    const compare = await bcrypt.compare(data.password, user.password);
-    if (!compare) {
-      console.error('[AUTH-SERVICE] Password mismatch for:', data.email);
-      throw new UnauthorizedException('Contraseña incorrecta');
+  async login({ email, password }: LoginDto) {
+    const user = await this.users.scope('withPassword').findOne({ where: { email } })
+    // Mismo mensaje en ambos casos: no se revela qué emails están registrados.
+    if (!(await verifyPassword(password, user?.password)) || !user) {
+      throw new UnauthorizedException('El email o la contraseña no son correctos')
     }
+    await user.update({ lastLoginAt: new Date() })
 
-    // Actualizar último login
-    const userInstance = await Users.findByPk(user.id);
-    if (userInstance) {
-      await userInstance.update({ lastLoginAt: new Date() });
-    }
-    
-    const payload = {
-      id: user.id,
-      name: user.name,
-      lastName: user.lastName,
-      email: user.email,
-    };
-    
-    const accessToken = this.jwtService.sign(payload, { expiresIn: '24h' });
-    
-    // Obtener permisos del usuario
-    const permissions = await this.permissionService.getUserPermissions(user.id);
-    
-    const response = {
-      accessToken,
-      user: {
-        id: user.id,
-        name: user.name,
-        lastName: user.lastName,
-        email: user.email,
-        role: user.role || null,
-        isAdmin: user.isAdmin || false,
-        permissions: permissions || []
-      }
-    };
-    
-    return response;
+    return this.startSession(user.id)
   }
-    
-    async signUp(createUserDto: RegisterDto): Promise<any> {
-      // Verificar si el email ya existe
-      const isUnique = await this.usersService.isUserUnique(createUserDto.email);
-      if (!isUnique) {
-        throw new BadRequestException("Ya existe un usuario con ese email");
-      }
-      
-      // Buscar el rol "admin" por defecto (si existe)
-      const userRole = await Role.findOne({ where: { slug: 'admin', userId: null } });
-      
-      // Hash de la contraseña
-      const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
-      
-      // Crear nuevo usuario (todos son admin por defecto)
-      const newUser = await Users.create({
-        name: createUserDto.name,
-        lastName: createUserDto.lastName,
-        email: createUserDto.email,
-        phone: createUserDto.phone,
-        password: hashedPassword,
-        roleId: userRole ? userRole.id : null, // Rol opcional
-        isAdmin: true,
-        isActive: true,
-        isVerified: false,
-      } as any);
-      
-      // Generar token JWT
-      const payload = {
-        id: newUser.id,
-        name: newUser.name,
-        email: newUser.email,
-      };
-      
-      const accessToken = this.jwtService.sign(payload, { expiresIn: '24h' });
-      
-      // Obtener permisos del usuario
-      const permissions = await this.permissionService.getUserPermissions(newUser.id);
-      
-      return {
-        message: "Usuario creado exitosamente.",
-        accessToken,
-        user: {
-          id: newUser.id,
-          name: newUser.name,
-          lastName: newUser.lastName,
-          email: newUser.email,
-          phone: newUser.phone,
-          role: userRole ? userRole.slug : 'admin',
-          isAdmin: newUser.isAdmin,
-          permissions: permissions || []
-        }
-      };
+
+  /** Quien se registra pasa a ser dueño de un equipo nuevo. */
+  async register({ password, ...input }: RegisterDto) {
+    if (await this.users.count({ where: { email: input.email } })) {
+      throw new ConflictException('Ya existe una cuenta con ese email')
     }
+    const role = await this.roles.findOne({ where: { slug: OWNER_ROLE, userId: null }, rejectOnEmpty: true })
+    const user = await this.users.create({
+      ...input,
+      password: await hashPassword(password),
+      roleId: role.id,
+      isAdmin: true
+    })
 
-  async me(authorization: string | undefined): Promise<any> {
-    
-    try {
-      if (!authorization || !authorization.startsWith('Bearer ')) {
-        console.error('[AUTH-SERVICE] Invalid or missing authorization header');
-        throw new UnauthorizedException('Token no encontrado o inválido');
-      }
-      
-      const token = authorization.split(' ')[1];
-      
-      const decoded = this.jwtService.decode(token);
-      
-      if (!decoded) {
-        console.error('[AUTH-SERVICE] Token decode failed');
-        throw new UnauthorizedException('Token inválido');
-      }
-      
-      const user = await Users.findOne({
-        where: { email: decoded.email },
-        attributes: { exclude: ['password'] },
-        include: [{ model: Role, as: 'role' }]
-      });
+    return this.startSession(user.id)
+  }
 
-      if (!user) {
-        console.error('[AUTH-SERVICE] User not found for email:', decoded.email);
-        throw new UnauthorizedException('Usuario no encontrado');
-      }
+  private async startSession(userId: number) {
+    const accessToken = await this.sessions.createToken(userId)
 
-      // Obtener permisos del usuario
-      const permissions = await this.permissionService.getUserPermissions(user.id);
-      
-      const result = {
-        id: user.id,
-        name: user.name,
-        lastName: user.lastName,
-        email: user.email,
-        phone: user.phone,
-        role: user.role ? user.role.slug : null,
-        isAdmin: user.isAdmin,
-        permissions: permissions || []
-      };
-      
-      
-      return result;
-    } catch (error) {
-      console.error('[AUTH-SERVICE] /me error:', error.message);
-      throw new UnauthorizedException('Error al procesar el token');
-    }
+    return { accessToken, user: await this.sessions.authenticate(accessToken) }
   }
 }

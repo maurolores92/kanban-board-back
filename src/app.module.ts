@@ -1,38 +1,47 @@
-import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { DatabaseModule } from './database/database.module';
-import { AiModule } from './ai/ai.module';
-import { AiService } from './ai/ai.service';
-import { DomainMiddleware } from './common/middleware/domain.middleware';
-import { WebsocketModule } from './common/socket/websocket.module';
-import { NotificationsModule } from './modules/notifications/notifications.module';
-import { AuthModule } from './modules/auth/auth.module';
-import { SeedModule } from './modules/seeders/seeders.module';
-import { PermissionModule } from './modules/permission/permission.module';
-import { RoleModule } from './modules/role/role.module';
-import { FinanceModule } from './modules/finance/finance.module';
-import { KanbanModule } from './modules/kanban/kanban.module';
+import { Module } from '@nestjs/common'
+import { APP_FILTER, APP_GUARD } from '@nestjs/core'
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler'
+import { DatabaseExceptionFilter } from './common/database-exception.filter'
+import { ConfigModule } from './config/config.module'
+import { ENV, type Env } from './config/env'
+import { DatabaseModule } from './database/database.module'
+import { AccessGuard } from './modules/auth/access.guard'
+import { AuthModule } from './modules/auth/auth.module'
+import { BoardsModule } from './modules/boards/boards.module'
+import { ColumnsModule } from './modules/columns/columns.module'
+import { CommentsModule } from './modules/comments/comments.module'
+import { HealthController } from './modules/health/health.controller'
+import { NotificationsModule } from './modules/notifications/notifications.module'
+import { RolesModule } from './modules/roles/roles.module'
+import { TasksModule } from './modules/tasks/tasks.module'
+import { UsersModule } from './modules/users/users.module'
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule,
     DatabaseModule,
-    AiModule,
-    WebsocketModule,
-    NotificationsModule,
+    ThrottlerModule.forRootAsync({
+      inject: [ENV],
+      useFactory: (env: Env) => ({
+        throttlers: [{ limit: 300, ttl: 60_000 }],
+        errorMessage: 'Demasiados pedidos seguidos. Esperá un minuto y probá de nuevo.',
+        skipIf: () => env.NODE_ENV === 'test'
+      })
+    }),
     AuthModule,
-    SeedModule,
-    PermissionModule,
-    RoleModule,
-    FinanceModule,
-    KanbanModule,
+    UsersModule,
+    RolesModule,
+    BoardsModule,
+    ColumnsModule,
+    TasksModule,
+    CommentsModule,
+    NotificationsModule
   ],
-  providers: [AiService],
+  controllers: [HealthController],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: AccessGuard },
+    { provide: APP_FILTER, useClass: DatabaseExceptionFilter }
+  ]
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
-    consumer
-      .apply(DomainMiddleware)
-      .forRoutes('*');
-  }
-}
+export class AppModule {}
