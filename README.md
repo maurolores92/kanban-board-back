@@ -1,144 +1,90 @@
-# AI Kanban Backend
+# Kanban Board API
 
-Backend de una plataforma Kanban inteligente y multi-tenant desarrollada con NestJS y PostgreSQL.
+[![CI](https://github.com/maurolores92/kanban-board-back/actions/workflows/ci.yml/badge.svg)](https://github.com/maurolores92/kanban-board-back/actions/workflows/ci.yml)
 
-La API proporciona autenticación JWT, sistema avanzado de roles y permisos (RBAC), gestión de tableros Kanban, automatización mediante IA y arquitectura escalable orientada a aplicaciones SaaS.
+API REST y tiempo real de un gestor de tableros Kanban multi-equipo: permisos por rol, comentarios con menciones, notificaciones y sugerencias con IA.
 
----
+La interfaz está en [kanban-board-front](https://github.com/maurolores92/kanban-board-front) (Next.js + React).
 
-## ✨ Características Principales
+## Ponerla en marcha
 
-### 🔐 Autenticación y Seguridad
-- JWT Authentication
-- Sistema RBAC dinámico
-- Roles y permisos por usuario
-- Guards y Middleware personalizados
-- Protección de rutas
-
-### 📋 Gestión Kanban
-- CRUD de tableros
-- Gestión de columnas y tareas
-- Reordenamiento dinámico
-- Arquitectura multi-tenant
-
-### 🧠 Integración con IA
-- Generación automática de tableros
-- Creación inteligente de tareas
-- Automatización de workflows
-- Integración con Groq API
-
-### ⚡ Tiempo Real
-- WebSockets con Socket.IO
-- Eventos en tiempo real
-- Actualización colaborativa
-
-### 🗄️ Base de Datos
-- PostgreSQL
-- Relaciones complejas
-- Arquitectura escalable
-- Persistencia multi-tenant
-
----
-
-## 🛠️ Stack Tecnológico
-
-### Backend
-- NestJS
-- TypeScript
-- Node.js
-
-### Base de Datos
-- PostgreSQL
-- TypeORM
-
-### Seguridad
-- JWT
-- Passport.js
-- RBAC
-
-### Tiempo Real
-- Socket.IO
-
-### Integraciones
-- Groq API
-
----
-
-## 🚀 Instalación
-
-### Clonar el repositorio
+Necesitás Node 24. No hace falta instalar PostgreSQL ni Docker: `npm run db:dev` levanta una base local.
 
 ```bash
 git clone https://github.com/maurolores92/kanban-board-back.git
-```
-
-### Instalar dependencias
-
-```bash
+cd kanban-board-back
 npm install
+cp .env.example .env     # completá JWT_SECRET_KEY
+npm run db:dev           # dejala abierta en una terminal
 ```
 
----
-
-## ⚙️ Variables de entorno
-
-Crear un archivo `.env`:
-
-```env
-PORT=5002
-
-DATABASE_HOST=localhost
-DATABASE_PORT=5432
-DATABASE_USER=postgres
-DATABASE_PASSWORD=password
-DATABASE_NAME=kanban_db
-
-JWT_SECRET=your_jwt_secret
-
-GROQ_API_KEY=your_groq_api_key
-```
-
----
-
-## ▶️ Ejecutar el proyecto
+En otra terminal:
 
 ```bash
-npm run start:dev
+npm run db:migrate
+npm run dev
 ```
 
----
+La API queda en <http://localhost:5002/api> y la documentación interactiva en <http://localhost:5002/api/docs>.
 
-## 🧠 Arquitectura Backend
+Con Docker, con la base incluida: `docker compose up --build`.
 
-El backend sigue una arquitectura modular basada en NestJS:
+## Qué resuelve
 
-- Módulos desacoplados
-- Guards y decorators personalizados
-- Sistema RBAC dinámico
-- Arquitectura multi-tenant
-- WebSockets integrados
-- Servicios reutilizables
-- API REST escalable
+- **Equipos aislados.** Quien se registra crea un equipo; cada consulta se filtra por él. Un recurso ajeno responde 404, sin revelar que existe.
+- **Permisos por rol**, exigidos en la API y no solo ocultos en la interfaz. Nadie puede otorgar permisos que no tiene.
+- **Orden consistente al mover tareas**, aunque varias personas lo hagan a la vez.
+- **Tiempo real** con Socket.IO: notificaciones personales y cambios de tablero para todo el equipo.
+- **IA opcional** (Groq) para proponer tableros, columnas y tareas. La respuesta se valida antes de devolverla.
 
----
+## Tecnologías
 
-## 📌 Funcionalidades Futuras
+NestJS 12 · TypeScript · PostgreSQL · Sequelize · Socket.IO · JWT · Zod · Swagger · Vitest
 
-- Auditoría de acciones
-- Logs avanzados
-- Automatizaciones configurables
-- Integraciones externas
-- Sistema de notificaciones
-- API pública
+## Cómo está organizada
 
----
+```
+src/
+├── ai/          Cliente de IA e instrucciones
+├── common/      Validaciones y filtros compartidos
+├── config/      Variables de entorno validadas al arrancar
+├── database/    Conexión, migraciones SQL y orden de elementos
+├── modules/     Un módulo por función: auth, boards, tasks…
+├── realtime/    Canal de Socket.IO
+└── scripts/     Tareas de consola
+```
 
-## 👨‍💻 Autor
+Algunas decisiones:
 
-Desarrollado por Mauricio Lores
+- **Todo endpoint pide sesión**, salvo los marcados con `@Public()`. Olvidarse un decorador deja el endpoint cerrado, no abierto ([`access.guard.ts`](src/modules/auth/access.guard.ts)).
+- **Un único catálogo de permisos** ([`access.catalog.ts`](src/modules/access/access.catalog.ts)) define los tipos, lo que exige cada endpoint y lo que se guarda en la base.
+- **La sesión se verifica contra la base en cada pedido.** Cuesta una consulta, pero quitar un permiso o cambiar una contraseña tiene efecto inmediato.
+- **Mover una tarea bloquea las columnas del tablero** dentro de una transacción y renumera las afectadas ([`tasks.service.ts`](src/modules/tasks/tasks.service.ts)).
+- **Migraciones en SQL**, con un ejecutor propio de pocas líneas ([`migrator.ts`](src/database/migrator.ts)). La primera adopta bases creadas antes de que existieran.
+- **Las pruebas usan un PostgreSQL real y descartable**, sin simular la base.
 
----
+## Variables de entorno
 
-## 📄 Licencia
+| Variable         | Descripción                                                                  |
+| ---------------- | ---------------------------------------------------------------------------- |
+| `DATABASE_*`     | Conexión a PostgreSQL: `HOST`, `PORT`, `USER`, `PASSWORD` y `NAME`           |
+| `JWT_SECRET_KEY` | Clave para firmar las sesiones, de 32 caracteres o más                       |
+| `CORS_ORIGINS`   | Sitios que pueden usar la API, separados por coma. Obligatoria en producción |
+| `TRUST_PROXY`    | Cantidad de proxies delante de la API, para limitar pedidos por IP real      |
+| `GROQ_API_KEY`   | Opcional. Sin ella, las sugerencias con IA responden 503                     |
+| `GROQ_MODEL`     | Modelo de Groq                                                               |
 
-Este proyecto está licenciado bajo la licencia MIT.
+## Comandos
+
+| Comando                          | Qué hace                                                      |
+| -------------------------------- | ------------------------------------------------------------- |
+| `npm run dev`                    | Servidor con recarga automática                               |
+| `npm run db:dev`                 | PostgreSQL local, con datos en `.data/`                       |
+| `npm run db:migrate`             | Aplica las migraciones pendientes                             |
+| `npm run user:password -- email` | Asigna una contraseña al azar a una cuenta y cierra su sesión |
+| `npm test`                       | Pruebas de integración y unitarias                            |
+| `npm run lint` · `typecheck`     | Análisis estático                                             |
+
+## Autor
+
+Desarrollado por [Mauricio Lores](https://github.com/maurolores92).
