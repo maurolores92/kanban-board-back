@@ -1,30 +1,23 @@
-import { Module } from '@nestjs/common';
-import { JwtModule } from '@nestjs/jwt';
-import { ConfigModule } from '@nestjs/config';
-import { PassportModule } from '@nestjs/passport';
-
-import { AuthService } from './auth.service';
-import { AuthController } from './auth.controller';
-import { UsersModule } from '../users/users.module';
-import { PermissionModule } from '../permission/permission.module';
-import { JwtStrategy } from './strategies/jwt.strategy';
+import { Module } from '@nestjs/common'
+import { JwtModule } from '@nestjs/jwt'
+import { ENV, type Env } from '../../config/env'
+import { AuthController } from './auth.controller'
+import { AuthService } from './auth.service'
+import { SessionService } from './session.service'
 
 @Module({
   imports: [
-    ConfigModule,
-    UsersModule,
-    PermissionModule,
-    PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
-      imports: [],
-      inject: [],
-      useFactory: () => ({
-        secret: process.env.JWT_SECRET_KEY,
-        signOptions: { expiresIn: '24h' },
-      }),
-    }),
+      inject: [ENV],
+      useFactory: (env: Env) => ({
+        secret: env.JWT_SECRET_KEY,
+        signOptions: { expiresIn: '24h', algorithm: 'HS256' },
+        verifyOptions: { algorithms: ['HS256'] }
+      })
+    })
   ],
-  providers: [AuthService, JwtStrategy],
   controllers: [AuthController],
+  providers: [AuthService, SessionService],
+  exports: [SessionService]
 })
 export class AuthModule {}

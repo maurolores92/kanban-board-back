@@ -1,14 +1,12 @@
 import { Module } from '@nestjs/common'
-import { SequelizeModule } from '@nestjs/sequelize'
-import { NotificationsService } from './notifications.service'
+import { RealtimeModule } from '../../realtime/realtime.module'
 import { NotificationsController } from './notifications.controller'
-import { WebsocketModule } from 'src/common/socket/websocket.module'
-import { Notification } from './notification.model'
+import { NotificationsService } from './notifications.service'
 
 @Module({
-  imports: [WebsocketModule, SequelizeModule.forFeature([Notification])],
+  imports: [RealtimeModule],
   controllers: [NotificationsController],
   providers: [NotificationsService],
-  exports: [NotificationsService, SequelizeModule],
+  exports: [NotificationsService]
 })
 export class NotificationsModule {}

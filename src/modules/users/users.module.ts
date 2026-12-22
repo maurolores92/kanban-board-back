@@ -1,14 +1,13 @@
-import { Module } from '@nestjs/common';
-import { UsersService } from './users.service';
-import { UsersController } from './users.controller';
-import { SequelizeModule } from '@nestjs/sequelize';
-import { Role } from '../role/role.model';
-import { Users } from './users.model';
+import { Module } from '@nestjs/common'
+import { RealtimeModule } from '../../realtime/realtime.module'
+import { RolesModule } from '../roles/roles.module'
+import { UsersController } from './users.controller'
+import { UsersService } from './users.service'
 
 @Module({
-  imports: [SequelizeModule.forFeature([Users, Role])],
+  imports: [RealtimeModule, RolesModule],
   controllers: [UsersController],
   providers: [UsersService],
-  exports: [SequelizeModule, UsersService]
+  exports: [UsersService]
 })
 export class UsersModule {}

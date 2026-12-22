@@ -1,36 +1,29 @@
-import { Controller, Get, Param, Put, Query } from '@nestjs/common'
-import { Auth } from '../auth/decorators/auth.decorator'
-import { GetUser } from '../auth/decorators/get-user.decorator'
-import { Users } from '../users/users.model'
-import { ListNotificationsDto } from './dto/list-notifications.dto'
+import { Controller, Get, Put, Query } from '@nestjs/common'
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
+import { IdParam } from '../../common/id-param'
+import type { AuthUser } from '../auth/auth-user'
+import { CurrentUser } from '../auth/auth.decorators'
+import { ListNotificationsDto } from './notifications.dto'
 import { NotificationsService } from './notifications.service'
 
+@ApiTags('Notificaciones')
+@ApiBearerAuth()
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notificationsService: NotificationsService) {}
-
-  private resolveTenantId(user: Users): number {
-    return user.isAdmin ? user.id : user.createdByAdminId
-  }
+  constructor(private readonly notifications: NotificationsService) {}
 
   @Get('me')
-  @Auth()
-  findMyNotifications(@Query() query: ListNotificationsDto, @GetUser() user: Users) {
-    const tenantId = this.resolveTenantId(user)
-    return this.notificationsService.findMyNotifications(user.id, tenantId, query.status)
-  }
-
-  @Put(':notificationId/read')
-  @Auth()
-  markAsRead(@Param('notificationId') notificationId: string, @GetUser() user: Users) {
-    const tenantId = this.resolveTenantId(user)
-    return this.notificationsService.markAsRead(+notificationId, user.id, tenantId)
+  findMine(@Query() { status }: ListNotificationsDto, @CurrentUser() user: AuthUser) {
+    return this.notifications.findMine(user, status)
   }
 
   @Put('me/read-all')
-  @Auth()
-  markAllAsRead(@GetUser() user: Users) {
-    const tenantId = this.resolveTenantId(user)
-    return this.notificationsService.markAllAsRead(user.id, tenantId)
+  markAllAsRead(@CurrentUser() user: AuthUser) {
+    return this.notifications.markAllAsRead(user)
+  }
+
+  @Put(':id/read')
+  markAsRead(@IdParam() id: number, @CurrentUser() user: AuthUser) {
+    return this.notifications.markAsRead(id, user)
   }
 }
